@@ -1,6 +1,6 @@
 # Phase 2B: controlled cloud ledger
 
-The deployed code does **not** activate any device automatically. Each browser defaults to local mode. The certified phone backup remains immutable recovery material. Do not enable the phone until the Mac/disposable production check below passes.
+Devices are never activated automatically. Each browser defaults to local mode. Use the current joining procedure below for an existing cloud ledger; the original Phase 2B certification procedure is retained later as historical documentation.
 
 ## Architecture and operations
 
@@ -22,15 +22,19 @@ Offline saves keep UUID operation keys and queue order across reload. Successful
 
 Settings offers export of pending intent (explicitly **not Backup v3**). After review, “Use cloud version; archive pending intent” requires confirmation and preserves the queued intent in the owner cache while selecting current cloud data. No force-overwrite option is provided. Archived intent remains exportable. Rollback is blocked while active pending operations remain; resolve or archive them explicitly first.
 
-Sign-out clears the visible runtime and locks the page, but does not delete cache or recovery material. A different account cannot display or upload the bound owner's cache. A temporarily offline tab with its existing Auth session can display its owner-bound cache. If no session is available (for example a new browser session), authentication is required before private cached data is displayed. Auth tokens remain separate in the existing sessionStorage configuration.
+Sign-out clears the visible runtime and locks the page, but does not delete cache or recovery material. A different account cannot display or upload the bound owner's cache. A temporarily offline tab with its existing Auth session can display its owner-bound cache. If no session is available (for example a new browser session), authentication is required before private cached data is displayed. Auth tokens remain separate under `50a-supabase-auth` in localStorage; the SDK restores and refreshes the session. Private cached data remains locked until owner verification succeeds.
 
 ## Activation and rollback
 
-Activation requires authenticated access and the initial certified counts and financial checkpoints. It reads the full cloud ledger, validates relationships, creates and reads back a verified v3 recovery backup of the **current local device**, checks rendered run-rate/savings/water values, verifies local state did not change during preparation, then commits the device-local mode flag. Preparation failure leaves local mode usable. Recovery backups live in the existing IndexedDB recovery store under `cloud-before:<UUID>`.
+Choose **Check cloud ledger**, then **Use existing cloud ledger on this device** and confirm. Joining verifies the current account, contract capabilities, owner-bound records, relationships and strict Backup v3 state validation. It downloads the current ledger, retains a verified v3 backup of this device's local ledger in IndexedDB, verifies display values, then commits the local mode flag. It does not call `ledger_apply`, upload local records, or merge two ledgers. Local records and IndexedDB evidence remain untouched. Cloud evidence remains available through the existing authenticated download path; joining does not pre-download every image for offline use.
 
-“Return to local ledger” requires confirmation and returns to the preserved original local value. It does not copy the cloud draft over local state, delete cloud rows, remove archived pending intent, or erase recovery backups. Export the pre-cutover backup from Settings before rollback if desired. The original certified download also remains unchanged.
+Preparation failures leave local mode usable. The final account, local ledger, mode and owner cache are checked again before committing. Existing pending cloud operations or evidence recovery block joining; they are never discarded. Archived intent is preserved. A crash before the mode flag leaves local mode selected; a crash after it resumes from the confirmed owner-bound cache. Recovery backups live under `cloud-before:<UUID>`.
 
-Initial activation remains deliberately gated to the certified baseline. Activate the second device before conducting temporary CRUD tests, or clean up tests back to that baseline first. If real cloud business data has changed since certification, do not alter the gate to force a match; review and authorize a newer cutover baseline separately.
+**Return to local ledger** requires confirmation and returns to the original local value, without deleting cloud data, images, archived intent or recovery backups. Export the pre-cutover recovery backup from Settings if desired. Joining is not a migration or automatic reconciliation of unique local records; review those separately before any explicitly authorized upload.
+
+Second-device bug diagnosis: activation previously passed `initial=true` into the original migration reconciliation, which required exactly 9 transactions / 48 items / 4 bills / 27 water events and fixed financial totals. Normal subsequent cloud activity therefore blocked new devices. Runtime joining now validates the current ledger, while the historical baseline assertion remains available for certification tests. Pre-activation compatibility also incorrectly required an unlocked `DeviceLedger`, which is only established during activation. It now checks the authenticated Supabase identity and repository capabilities directly. Foundation access, compatibility and ledger validation remain distinct checks.
+
+The backend supports ongoing reads and incremental writes from multiple activated devices, durable offline queues and idempotent replay. It does not automatically merge independent local ledgers or conflicting edits. Existing revision conflicts preserve intent for explicit review.
 
 ## Existing features and limitations
 
@@ -38,9 +42,13 @@ Manual Backup v3 remains available. Online export refreshes confirmed cloud data
 
 Google sync code remains available for local rollback, but its controls and background merge path are disabled in cloud mode. Imports, demo reload and clear-local controls are also disabled there. Phase 3 enables receipt/property capture through private Storage, with explicit interruption/cleanup recovery; see [cloud evidence](CLOUD-EVIDENCE.md). No new cloud photos are stored only in IndexedDB. No OCR, Alexa, image migration or Google retirement is included.
 
-The service worker caches only allowlisted same-origin shell assets (v13). Supabase/Auth URLs, cloud configuration and private RPC responses are excluded. A cache upgrade does not activate cloud mode.
+The service worker caches only allowlisted same-origin shell assets (v35). Supabase/Auth URLs, cloud configuration and private RPC responses are excluded. A cache upgrade does not activate cloud mode.
 
-## Mac/disposable production verification
+## Historical Phase 2B certification only
+
+The counts and actions below describe the original migration checkpoint, not current second-device activation requirements. Do not remove current records to reproduce these totals.
+
+### Mac/disposable production verification
 
 1. Merge/deploy only after PR review. Open the updated hosted app in a disposable Mac browser profile, or a Mac profile whose current local ledger can be backed up. Do not start on the authoritative phone.
 2. In Settings → Cloud ledger, send a Magic Link and open it in that browser/profile. Confirm the receiving tab is signed in. Use the deployed production origin; a preview needs its exact callback URL explicitly allowlisted in Supabase.
@@ -52,7 +60,7 @@ The service worker caches only allowlisted same-origin shell assets (v13). Supab
 
 Hosted Magic Link delivery and installed phone behavior require this manual verification. Automated browser tests use isolated profiles and synthetic Auth/transport, not the production user's tokens.
 
-## Later phone activation — not authorized automatically
+### Historical initial phone cutover
 
 After the Mac production checks pass and the user explicitly approves phone cutover:
 
@@ -61,7 +69,7 @@ After the Mac production checks pass and the user explicitly approves phone cuto
 3. Choose Use cloud ledger on this device, read the confirmation and activate. Export the phone's pre-cutover recovery backup.
 4. Verify the same values, reload persistence and privacy behavior. Only then perform the cross-device tests below.
 
-## Phone + Mac test plan and cleanup
+### Historical phone + Mac test plan and cleanup
 
 Use only visibly named temporary records; never edit certified payments for a test.
 
