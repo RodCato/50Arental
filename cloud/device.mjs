@@ -9,7 +9,30 @@ export class DeviceLedger {
  unlock(owner){if(owner!==this.owner){this.lock();throw Error('Account mismatch; previous cache remains locked');}this.unlocked=true;this.status='Offline — showing cached ledger';this.onChange();}
  lock(){this.unlocked=false;this.status='Locked — sign in as this device’s ledger owner';this.onChange();}
  view(){return this.unlocked?this.data?.draft:null;}
- async activate(local,getAttachment,storeRecovery,verifyRender=()=>{}){if(!this.unlocked)throw Error('Sign in first');const before=this.storage.getItem('fiftyA-ledger-v1');const cloud=await this.repo.loadLedger(true);const backup=await Backup.create(local,getAttachment);await Backup.validate(backup);const recoveryId='cloud-before:'+this.uuid();await storeRecovery(recoveryId,backup);await verifyRender(cloud.state);const next={owner:this.owner,confirmed:cloud,draft:cloud.state,draftRows:cloud.rows,queue:[],recoveryId,lastRefresh:new Date().toISOString()};if(this.storage.getItem('fiftyA-ledger-v1')!==before)throw Error('Local ledger changed during activation; retry');this.persist(next);this.storage.setItem(MODE,JSON.stringify({mode:'cloud',owner:this.owner,recoveryId}));this.status='Cloud connected';this.onChange();}
+ async activate(local,getAttachment,storeRecovery,verifyRender=()=>{},allowed=()=>true){
+  if(!this.unlocked)throw Error('Sign in first');
+  if(this.busy)throw Error('Cloud request already in progress');
+  const before=this.storage.getItem('fiftyA-ledger-v1'),beforeMode=this.storage.getItem(MODE),beforeCache=this.storage.getItem(cacheKey(this.owner));
+  if(JSON.parse(beforeMode||'{}').mode==='cloud')throw Error('This device is already activated');
+  if(this.data.queue.length||this.storage.getItem('50a-evidence-operation:'+this.owner))throw Error('Pending cloud changes or photo recovery must be resolved before activation');
+  this.busy=true;
+  try{
+   // Read/download only. No local-to-cloud diff or ledger_apply is permitted here.
+   const cloud=await this.repo.loadExistingLedger();
+   const backup=await Backup.create(local,getAttachment);await Backup.validate(backup);
+   const recoveryId='cloud-before:'+this.uuid();await storeRecovery(recoveryId,backup);
+   if(!this.unlocked||!allowed())throw Error('Account changed during activation; local ledger preserved');
+   await verifyRender(cloud.state);
+   await this.repo.assertOwner();
+   if(!this.unlocked||!allowed())throw Error('Account changed during activation; local ledger preserved');
+   if(this.storage.getItem('fiftyA-ledger-v1')!==before||this.storage.getItem(MODE)!==beforeMode||this.storage.getItem(cacheKey(this.owner))!==beforeCache)throw Error('Device ledger changed during activation; retry');
+   const next={...this.data,owner:this.owner,confirmed:cloud,draft:cloud.state,draftRows:cloud.rows,queue:[],recoveryId,lastRefresh:new Date().toISOString()};
+   this.persist(next);
+   this.storage.setItem(MODE,JSON.stringify({mode:'cloud',owner:this.owner,recoveryId}));
+   this.status='Cloud connected';this.onChange();
+  }finally{this.busy=false;}
+ }
+
  capture(state){if(this.busy)throw Error('Cloud refresh in progress; retry save');if(!this.unlocked)throw Error('Cloud ledger is locked');const blocked=this.data.queue.find(o=>o.error);if(blocked)throw Error(blocked.error==='conflict'?'Resolve pending conflict before more changes':friendly({code:blocked.error==='rejected'?'VALIDATION_ERROR':blocked.error}));const rows=toCloud(state,this.owner,this.data.draftRows),changes=diff(this.data.draftRows,rows);if(!Object.keys(changes).length)return;if(!this.repo.assertCompatible)throw incompatible();this.repo.assertCompatible(changes);const queue=[...this.data.queue,{id:this.uuid(),revision:this.data.queue.length?null:this.data.confirmed.revision,changes}];this.persist({...this.data,draft:structuredClone(state),draftRows:rows,queue});this.status='Pending changes';}
  async checkCompatibility(){if(!this.unlocked||this.busy)throw Error('Finish cloud requests and sign in before checking again.');this.busy=true;this.onChange();try{const state=await this.repo.checkCompatibility();if(!this.unlocked)throw Error('Signed out');if(state==='compatible'&&this.data.queue.length)return 'pending';if(state==='compatible'){const remote=await this.repo.loadLedger();if(!this.unlocked)throw Error('Signed out');const normalized=Object.fromEntries(Object.keys(toCloud(this.data.draft,this.owner,this.data.draftRows)).map(k=>[k,remote.rows[k]||[]]));if(Object.keys(diff(this.data.confirmed.rows,normalized)).length)throw Error('Ledger changed on another device. Your form is preserved; cancel and reopen it after refreshing.');this.persist({...this.data,confirmed:remote,draftRows:normalized});}return state;}finally{this.busy=false;this.onChange();}}
  async refresh(){if(!this.unlocked||this.busy)return;this.busy=true;this.onChange();try{
