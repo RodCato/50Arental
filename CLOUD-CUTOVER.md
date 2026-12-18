@@ -16,7 +16,11 @@ One logical save runs in one Postgres transaction, including the parent, all cha
 
 `50a-data-mode` binds cloud mode to one owner. `50a-cloud:<owner>` stores the last confirmed snapshot, projected local draft, durable ordered operation queue and recovery reference as one localStorage value. This is a cache and pending intent, not an independently merging ledger. The old `fiftyA-ledger-v1` value and its IndexedDB evidence are left untouched.
 
-A browser Web Lock allows one cloud-editing tab per origin. Other tabs require closing the editing tab and reloading before mutation. Focus/open/online/manual refreshes load cloud state; no realtime subscription is used. Refresh does not replace the revision behind an open transaction/bill dialog or unsaved settings. Editing is paused while a cloud request is in progress.
+A browser Web Lock coordinates tabs only within one browser profile. Independent phones never share it. Foreground pages queue for the lock and automatically reacquire it; background/pagehide releases it after any in-flight operation finishes. A resumed page adopts the latest owner cache before synchronization. A stale local page cannot overwrite another tab's queue. Unsupported Web Locks remain a write-safety limitation; do not bypass the lock.
+
+Cloud mode synchronizes on authenticated startup, focus, pageshow/BFCache resume, visibility return, connectivity return, local saves and dialog close. Visible pages also poll every 60 seconds; hidden pages do not poll the backend. This uses existing RPCs and needs no Realtime publication or migration. Unchanged revisions update status without rerendering the ledger or downloading its images again. Ledger RPCs have a 15-second abort deadline where supported; uncertain writes retain their UUID for idempotent retry.
+
+Automatic refresh defers while a dialog or unsaved settings are open. The ledger content pauses during a request, while header navigation stays usable. Genuine revision conflicts keep local intent and confirmed remote data; explicit resolution archives local operations instead of discarding them. Background refresh does not silently rebase an open form. The header shows Synced, Syncing, Offline — changes saved locally, or Attention required and opens Cloud settings for recovery.
 
 Offline saves keep UUID operation keys and queue order across reload. Successfully acknowledged operations leave the queue atomically with assigning the next expected revision. A lost response is safe to retry. A conflict or rejected save stops replay, retains the full local intent and fetches current cloud data. Network failures retain the queue without inventing a conflict.
 
@@ -42,7 +46,7 @@ Manual Backup v3 remains available. Online export refreshes confirmed cloud data
 
 Google sync code remains available for local rollback, but its controls and background merge path are disabled in cloud mode. Imports, demo reload and clear-local controls are also disabled there. Phase 3 enables receipt/property capture through private Storage, with explicit interruption/cleanup recovery; see [cloud evidence](CLOUD-EVIDENCE.md). No new cloud photos are stored only in IndexedDB. No OCR, Alexa, image migration or Google retirement is included.
 
-The service worker caches only allowlisted same-origin shell assets (v35). Supabase/Auth URLs, cloud configuration and private RPC responses are excluded. A cache upgrade does not activate cloud mode.
+The service worker caches only allowlisted same-origin shell assets (v36). Supabase/Auth URLs, cloud configuration and private RPC responses are excluded. A cache upgrade does not activate cloud mode.
 
 ## Historical Phase 2B certification only
 
@@ -93,3 +97,13 @@ git diff --check
 ```
 
 Database tests create their own socket-only PostgreSQL clusters and synthetic owners. Browser tests create disposable Chromium profiles; `PLAYWRIGHT_MODULE` and `CHROME_EXECUTABLE` may select installed tooling. `MOBILE_TEST=1` uses a 390×844 touch viewport and enables the service worker. This tests the mobile shell and cache behavior, not installation on a physical iPhone. Production validation uses only baseline/RPC reads and rolled-back policy probes; no test business records are inserted there.
+
+## Automatic multi-device synchronization verification (shell v36)
+
+Root causes addressed: one-shot `ifAvailable` Web Lock acquisition never retried, background holders retained locks, pagehide/pageshow state could diverge, Android visibility/resume had no refresh hook, and compatibility checks treated all newer revisions as open-form conflicts. The other phone cannot hold a browser-local lock; the physical OnePlus lock holder was not inspected. Same-profile contention and lifecycle failures are reproduced with synthetic browsers.
+
+Run `npm run test:sync:browser` for two independent mobile contexts using one synthetic backend: both directions, Waterdrop/expenses, polling, offline reload/replay, lost acknowledgements, concurrent edit recovery, same-browser lock handoff, and 320/390/1280px status layout. Unit tests also cover lock cancellation/reacquisition, independent profiles, in-flight safety, unchanged/open-form compatibility, and cache compare-before-write. Existing auth, cloud, evidence, backup and offline suites remain required.
+
+Deployment: review and merge only after approval; deploy shell v36 through the established Vercel workflow. No Supabase migration, contract change, publication or financial-data rewrite. This branch includes the second-device activation fix. Keep durable queues, original local data and recovery material intact. Both devices must load the new shell once; a still-running older page retains its old locking behavior until updated.
+
+Physical acceptance after approved deployment: load v36 on Moto and OnePlus with the same owner and existing activation. Add a real intended gallon on Moto, reopen/resume OnePlus and confirm it appears without Settings. Make a separately approved expense on OnePlus, resume Moto and confirm it appears once. Test airplane-mode recording and reconnection only with intended or explicitly approved test records; confirm zero pending/errors. For conflicts use disposable data first; verify both versions remain reviewable. Never clear storage, repeat activation, or delete queued operations to recover. Closed PWAs cannot upload until reopened; online visible peers catch up within the polling interval, and resumed peers check immediately.
